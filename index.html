@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#ffffff">
-<meta name="color-scheme" content="light">
+<meta name="color-scheme" content="only light">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='9'%20fill='%2300a884'/%3E%3Cpath%20d='M9.5%2012.2c0-1.7%201.4-3.1%203.1-3.1h6.8c1.7%200%203.1%201.4%203.1%203.1v4.6c0%201.7-1.4%203.1-3.1%203.1h-4.3L11%2023v-3.1h-.4c-1.7%200-3.1-1.4-3.1-3.1z'%20fill='%23fff'/%3E%3C/svg%3E">
 <meta name="description" content="Group chat for researchackathon. Public room, no accounts.">
 <title>researchackathon · group chat</title>
 <style>
 :root{
+  color-scheme:only light;
   --bg:#eef1f4;--chat:#f5f7f9;--surface:#ffffff;--line:#e6eaee;--line2:#eef1f4;
   --text:#111b21;--muted:#667781;--accent:#00a884;--accent-ink:#ffffff;
   --mine:#dcf8d6;--mine-line:#c9efc0;--in:#ffffff;--in-line:#e7ebf0;
@@ -201,7 +202,7 @@ var K_NAME='ra.name.v1', K_MOD='ra.mod.v1', K_CACHE='ra.cache.v1';
 var P_MSG = CFG.room + '/m/', P_TOMB = CFG.room + '/x/', P_PRES = CFG.room + '/p/';
 
 var state = { me:null, msgs:new Map(), deleted:new Set(), presence:new Map(),
-              status:'connecting', mod:false, cid:null, client:null };
+              status:'connecting', mod:false, cid:null, client:null, downSince:0, restarts:0 };
 
 var logEl=document.getElementById('log'), emptyEl=document.getElementById('empty'),
     statusEl=document.getElementById('status'), onlineEl=document.getElementById('online'),
@@ -453,23 +454,54 @@ function connect(){
     statusEl.textContent='script blocked';
     return;
   }
-  state.cid='c'+rnd(10);
+  if(!state.cid) state.cid='c'+rnd(10);
   var c=mqtt.connect(CFG.broker,{
     clientId:'ra-'+rnd(12),
-    clean:true, keepalive:30, reconnectPeriod:2500, connectTimeout:10000,
+    clean:true, keepalive:30, reconnectPeriod:1500, connectTimeout:8000,
     protocolVersion:4
   });
   state.client=c;
   c.on('connect', function(){
+    if(state.client!==c) return;
+    state.downSince=0; state.restarts=0;
     setStatus('online');
     c.subscribe([P_MSG+'#', P_TOMB+'#', P_PRES+'#'], {qos:1}, function(){ presencePing(); });
     presencePing();
   });
-  c.on('reconnect', function(){ setStatus('connecting'); });
-  c.on('close', function(){ if(state.status!=='offline') setStatus('connecting'); });
-  c.on('offline', function(){ setStatus('offline'); });
-  c.on('error', function(){ setStatus('offline'); });
-  c.on('message', onMessage);
+  c.on('reconnect', function(){ if(state.client===c) setStatus('connecting'); });
+  c.on('close', function(){
+    if(state.client!==c) return;
+    if(state.status!=='offline') setStatus('connecting');
+    scheduleRestart(c, 2500);
+  });
+  c.on('offline', function(){
+    if(state.client!==c) return;
+    setStatus('offline');
+    scheduleRestart(c, 1500);
+  });
+  c.on('error', function(){
+    if(state.client!==c) return;
+    setStatus('offline');
+    scheduleRestart(c, 2500);
+  });
+  c.on('message', function(t,p){ if(state.client===c) onMessage(t,p); });
+}
+
+/* if the socket has not come back by itself, rebuild it (with backoff) */
+function scheduleRestart(c, base){
+  var attempt = state.restarts || 0;
+  var delay = Math.min(base * Math.pow(2, attempt), 30000);
+  state.restarts = attempt + 1;
+  setTimeout(function(){ if(state.client===c && !c.connected) restartConn(); }, delay);
+}
+
+/* drop the socket and start a fresh one */
+function restartConn(){
+  var old=state.client;
+  state.client=null;
+  state.downSince=Date.now();
+  try{ if(old) old.end(true); }catch(e){}
+  connect();
 }
 
 /* keep the composer above the on-screen keyboard */
@@ -486,7 +518,29 @@ function connect(){
   if(vv){ vv.addEventListener('resize', fit); }
 })();
 
-window.addEventListener('online', function(){ if(state.client) state.client.reconnect(); });
+window.addEventListener('online', function(){
+  if(!state.client || !state.client.connected) restartConn(); else state.client.reconnect();
+});
+window.addEventListener('pageshow', function(ev){ if(ev.persisted) restartConn(); });
+
+/* coming back from a locked screen or a backgrounded tab: get live again fast */
+var hiddenAt=0;
+document.addEventListener('visibilitychange', function(){
+  if(document.visibilityState==='hidden'){ hiddenAt=Date.now(); return; }
+  var away = hiddenAt ? Date.now()-hiddenAt : 0;
+  hiddenAt=0;
+  if(!state.client || !state.client.connected || away>15000) restartConn();
+  else presencePing();
+});
+
+/* watchdog: never sit on a dead socket while the tab is in front of the user */
+setInterval(function(){
+  if(document.visibilityState==='hidden') return;
+  if(!state.client){ restartConn(); return; }
+  if(state.client.connected){ state.downSince=0; return; }
+  if(!state.downSince) state.downSince=Date.now();
+  else if(Date.now()-state.downSince>12000) restartConn();
+}, 4000);
 window.addEventListener('pagehide', function(){
   if(state.client && state.client.connected && state.cid){
     state.client.publish(P_PRES+state.cid,'',{qos:0,retain:true});
