@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#ffffff">
 <meta name="color-scheme" content="light">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='9'%20fill='%2300a884'/%3E%3Cpath%20d='M9.5%2012.2c0-1.7%201.4-3.1%203.1-3.1h6.8c1.7%200%203.1%201.4%203.1%203.1v4.6c0%201.7-1.4%203.1-3.1%203.1h-4.3L11%2023v-3.1h-.4c-1.7%200-3.1-1.4-3.1-3.1z'%20fill='%23fff'/%3E%3C/svg%3E">
 <meta name="description" content="Group chat for researchackathon. Public room, no accounts.">
 <title>researchackathon · group chat</title>
 <style>
@@ -177,7 +178,7 @@ footer.note{flex:0 0 auto;display:none;text-align:center;color:#93a0aa;font-size
     <h1>researchackathon</h1>
     <p>Group chat for the event. Pick a name to join. No account, no password.</p>
     <form id="gateForm">
-      <input id="gateName" maxlength="24" placeholder="Your name" autocomplete="nickname" autocapitalize="words" required>
+      <input id="gateName" maxlength="24" placeholder="Your name" aria-label="Your name" autocomplete="nickname" autocapitalize="words" required>
       <button type="submit">Join the chat</button>
     </form>
     <p class="fine">Anyone with this link can read and post. Messages stay in the room until the host deletes them.</p>
